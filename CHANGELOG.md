@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0](https://github.com/Variiuz/mayfly/compare/v0.9.0...v0.10.0) (2026-12-09)
+
+
+### Features
+
+* autoscale with scale=demand slots ([#46](https://github.com/Variiuz/mayfly/issues/46)) ([8c4d821](https://github.com/Variiuz/mayfly/commit/8c4d821f219c1b8efa8507736f3beb04fd0bc90c))
+* **check:** warn when the LVM metadata archive is kept long ([#41](https://github.com/Variiuz/mayfly/issues/41)) ([2f362c8](https://github.com/Variiuz/mayfly/commit/2f362c8da0d857b8347d555e985e0c96615a7ecb))
+* **stats:** job minutes, --json and --csv ([#45](https://github.com/Variiuz/mayfly/issues/45)) ([1be127f](https://github.com/Variiuz/mayfly/commit/1be127f4bbc67553d91d9f1b1629f65a609f178a))
+* the binary runs every slot; mayfly.sh and the engine switch are gone ([#42](https://github.com/Variiuz/mayfly/issues/42)) ([3da6cce](https://github.com/Variiuz/mayfly/commit/3da6cce7f064758fe70df13a7bcc22e840d91260))
+
+
+### Performance Improvements
+
+* **status:** no Proxmox Perl CLI per slot ([#44](https://github.com/Variiuz/mayfly/issues/44)) ([71ca40e](https://github.com/Variiuz/mayfly/commit/71ca40e90faf510460f051c7ca2bb1f77288c188))
+
 ## [0.9.0](https://github.com/Variiuz/mayfly/compare/v0.8.1...v0.9.0) (2026-11-10)
 
 
