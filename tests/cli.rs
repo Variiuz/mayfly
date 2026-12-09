@@ -2290,6 +2290,7 @@ fn config_description_reads_the_comment_lines() {
         Some("runner mf-a-1-3, template 9098\n100% %zz")
     );
     assert_eq!(config_description(&pve_etc, GuestKind::Ct, "9002"), None);
+}
 
 // ------------------------------------------------------------------ LVM metadata archive
 
