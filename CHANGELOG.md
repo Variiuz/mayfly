@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.3](https://github.com/Variiuz/mayfly/compare/v0.10.2...v0.10.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **scale:** warn instead of failing check, and idle cheaply ([#51](https://github.com/Variiuz/mayfly/issues/51)) ([ddea28e](https://github.com/Variiuz/mayfly/commit/ddea28e03745ba38c27e1dbc87e2e4a2243bd154))
+
 ## [0.10.2](https://github.com/Variiuz/mayfly/compare/v0.10.1...v0.10.2) (2026-12-09)
 
 
