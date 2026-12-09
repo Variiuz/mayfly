@@ -2460,7 +2460,7 @@ fn check_says_when_the_app_cannot_read_queued_jobs() {
     );
     let (_, out) = f.run_check(&pve).unwrap();
     assert!(
-        out.contains("bad  scale     App my-app cannot read workflow runs of acme/app (/repos/acme/app/actions/runs?per_page=1: HTTP 403): give it Repository permissions › Actions: Read-only"),
+        out.contains("warn scale     App my-app cannot read workflow runs of acme/app (/repos/acme/app/actions/runs?per_page=1: HTTP 403): give it Repository permissions › Actions: Read-only"),
         "{out}"
     );
 }

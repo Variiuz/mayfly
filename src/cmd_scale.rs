@@ -379,11 +379,17 @@ pub fn pass(cx: &Ctx, c: &Config, gh: &dyn ScaleApi) -> Result<Vec<String>, Stri
             Err(e) => refused.push(e),
         }
     }
-    let runners = if jobs.is_empty() {
-        Vec::new()
-    } else {
-        gh.runners(c, &token)?
-    };
+    let refusal = (!refused.is_empty()).then(|| {
+        format!(
+            "scale: cannot read queued jobs: {} (the App needs Repository permissions › Actions: Read-only; mayfly check)",
+            refused.join("; ")
+        )
+    });
+    // Nothing queued: no runner list, no `pvesh` (Proxmox Perl) for the pool.
+    if jobs.is_empty() {
+        return Ok(refusal.into_iter().collect());
+    }
+    let runners = gh.runners(c, &token)?;
     let (total, avail) = meminfo_gb(cx.meminfo);
     let given: i64 = views.iter().filter(|s| s.active).map(|s| s.ram).sum();
     let room = Room {
@@ -398,13 +404,7 @@ pub fn pass(cx: &Ctx, c: &Config, gh: &dyn ScaleApi) -> Result<Vec<String>, Stri
         now: crate::github::now() as i64,
     };
     let p = plan(&jobs, &views, &runners, c.get("RUNNER_PREFIX"), room);
-    let mut log = Vec::new();
-    if !refused.is_empty() {
-        log.push(format!(
-            "scale: cannot read queued jobs: {} (the App needs Repository permissions › Actions: Read-only; mayfly check)",
-            refused.join("; ")
-        ));
-    }
+    let mut log: Vec<String> = refusal.into_iter().collect();
     for s in &p.start {
         let code = cx
             .pve
@@ -433,6 +433,7 @@ pub fn pass(cx: &Ctx, c: &Config, gh: &dyn ScaleApi) -> Result<Vec<String>, Stri
 /// `mayfly scale`: passes until stopped. A pass that fails is logged and tried again next time.
 pub fn run(cx: &Ctx, w: &mut dyn Write) -> R<i32> {
     let mut last_quiet: Vec<String> = Vec::new();
+    let mut cached: Option<(Option<std::time::SystemTime>, Config)> = None;
     let mut last_err = String::new();
     loop {
         if command_replaced(cx.paths) {
@@ -442,8 +443,15 @@ pub fn run(cx: &Ctx, w: &mut dyn Write) -> R<i32> {
             );
             return Ok(RENEW);
         }
-        let c = config::load(cx.paths, cx.pve, cx.node, true)?.0;
-        match pass(cx, &c, &AppScale) {
+        // pool.env is read again only when it changed: loading it asks `pvesm` (Proxmox Perl, ~1 s CPU).
+        let stamp = std::fs::metadata(&cx.paths.pool_env)
+            .and_then(|m| m.modified())
+            .ok();
+        if cached.as_ref().is_none_or(|(s, _)| *s != stamp) {
+            cached = Some((stamp, config::load(cx.paths, cx.pve, cx.node, true)?.0));
+        }
+        let c = &cached.as_ref().expect("loaded above").1;
+        match pass(cx, c, &AppScale) {
             Ok(lines) => {
                 last_err.clear();
                 // A wait or a refusal is logged when it changes, not every pass.

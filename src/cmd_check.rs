@@ -142,7 +142,8 @@ fn github_items(cx: &Ctx, c: &Config, t: &mut Tally, w: &mut dyn Write) -> R<()>
 }
 
 /// Demand slots need the queued jobs: the App must list its repositories and read their workflow runs
-/// (Repository permissions › Actions: Read-only).
+/// (Repository permissions › Actions: Read-only). A warning, not a problem: warm slots work without it,
+/// and `mayfly update` must not roll back over it.
 fn scale_items(c: &Config, gh: &GitHub, app: &str, token: &str, t: &mut Tally, w: &mut dyn Write) {
     use crate::cmd_scale::{AppScale, ScaleApi};
     let repos = match AppScale.repos(c, token) {
@@ -150,16 +151,16 @@ fn scale_items(c: &Config, gh: &GitHub, app: &str, token: &str, t: &mut Tally, w
         Ok(_) => {
             t.item(
                 w,
-                Kind::Bad,
+                Kind::Warn,
                 "scale",
-                &format!("App {app} sees no repository: no queued job can start a demand slot"),
+                &format!("App {app} sees no repository, so no queued job can start a demand slot: give it access to the repositories (org Settings › GitHub Apps › Configure › Repository access)"),
             );
             return;
         }
         Err(e) => {
             t.item(
                 w,
-                Kind::Bad,
+                Kind::Warn,
                 "scale",
                 &format!("App {app} cannot list its repositories ({e})"),
             );
@@ -182,7 +183,7 @@ fn scale_items(c: &Config, gh: &GitHub, app: &str, token: &str, t: &mut Tally, w
     } else {
         t.item(
             w,
-            Kind::Bad,
+            Kind::Warn,
             "scale",
             &format!(
                 "App {app} cannot read workflow runs of {}: give it Repository permissions › Actions: Read-only, then accept the request in the org's GitHub Apps settings",
