@@ -4,8 +4,8 @@ use mayfly::config::Paths;
 use mayfly::out::{print_die, Die, Out};
 use mayfly::pve::RealPve;
 use mayfly::{
-    cmd_check, cmd_gc, cmd_help, cmd_install, cmd_slots, cmd_stats, cmd_status, cmd_template,
-    cmd_update, Ctx,
+    cmd_check, cmd_gc, cmd_help, cmd_install, cmd_scale, cmd_slots, cmd_stats, cmd_status,
+    cmd_template, cmd_update, Ctx,
 };
 use std::io::{IsTerminal, Write};
 use std::os::unix::process::CommandExt;
@@ -59,6 +59,24 @@ fn main() -> ExitCode {
                 "template" => cmd_template::run(&cx, &args[1..], &out, &mut stdout),
                 "enable" => cmd_slots::run(&cx, Verb::Enable, &args[1..], &out, &mut stdout),
                 _ => cmd_slots::run(&cx, Verb::Disable, &args[1..], &out, &mut stdout),
+            }
+        }
+        Some("scale") => {
+            let node = node();
+            let cx = Ctx {
+                paths: &paths,
+                pve: &RealPve,
+                node: &node,
+                meminfo: "/proc/meminfo",
+            };
+            match cmd_scale::run(&cx, &mut stdout) {
+                Ok(cmd_slot::RENEW) => {
+                    let _ = stdout.flush();
+                    let new = format!("{}/mayfly", paths.sbin);
+                    let err = Command::new(&new).args(&args).exec();
+                    Err(Die(format!("cannot run {new}: {err}")))
+                }
+                r => r,
             }
         }
         Some("slot") => {

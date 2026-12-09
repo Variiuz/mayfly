@@ -2635,3 +2635,75 @@ fn a_failing_pod_destroy_ends_the_slot_with_its_exit_code() {
     let o = rig.run(&pve, &FakeGh::new());
     assert_eq!(o.code, Ok(5));
 }
+
+// ------------------------------------------------------------------ scale=demand
+
+#[test]
+fn a_demand_slot_runs_one_guest_and_ends() {
+    let rig = Rig::new("", "a-1 9002 linux 8 16 60 no current scale=demand\n");
+    rig.stop_after_destroy.set(false);
+    let pve = rig.pve(&[true, true, false]);
+    let gh = FakeGh::new();
+    let o = rig.run(&pve, &gh);
+    assert_eq!(o.code, Ok(0));
+    assert_eq!(
+        o.out,
+        format!(
+            "slot a-1: vm 9002 up as {RUNNER} (template 9098)\nslot a-1: VM 9002 gone after 1 min\n"
+        )
+    );
+    assert_eq!(pve.calls().iter().filter(|c| *c == CLONE).count(), 1);
+}
+
+#[test]
+fn a_demand_guest_without_a_job_goes_after_scale_idle_minutes() {
+    let rig = Rig::new(
+        "SCALE_IDLE_MINUTES=3\n",
+        "a-1 9002 linux 8 16 60 no current scale=demand\n",
+    );
+    rig.stop_after_destroy.set(false);
+    let pve = rig
+        .pve(&[true])
+        .answer(&exec_line(), NO_JOB)
+        .on_call("sleep 30", rig.advance(60));
+    let gh = FakeGh::new();
+    gh.online.set(true);
+    let o = rig.run(&pve, &gh);
+    assert_eq!(o.code, Ok(0));
+    assert!(
+        o.out
+            .contains("slot a-1: VM 9002 had no job for 3 min; destroying it\n"),
+        "{}",
+        o.out
+    );
+    assert!(
+        o.out.ends_with("slot a-1: VM 9002 gone after 3 min\n"),
+        "{}",
+        o.out
+    );
+}
+
+#[test]
+fn a_demand_slot_without_room_ends_after_its_wait() {
+    let rig = Rig::new("", "a-1 9002 linux 8 16 60 no current scale=demand\n");
+    let pve = rig.pve(&[]).answer(POOL, "{\"total\":1000,\"used\":800}");
+    let o = rig.run(&pve, &FakeGh::new());
+    assert_eq!(o.code, Ok(0));
+    assert_eq!(
+        pve.calls(),
+        lines![PVESM, PVESM, CONFIG_TPL, POOL, "sleep 60"]
+    );
+}
+
+#[test]
+fn a_demand_pod_is_refused() {
+    let rig = Rig::new(
+        "",
+        "a-1 9002 linux 8 16 60 no current kind=pod scale=demand\n",
+    );
+    let o = rig.run(&rig.pve(&[]), &FakeGh::new());
+    assert_eq!(
+        o.code.unwrap_err(),
+        "slot a-1: scale=demand works for vm and lxc slots, not pods"
+    );
+}

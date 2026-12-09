@@ -53,6 +53,7 @@ jobs:
           bash scripts/package.sh "$v" "$RUNNER_TEMP/dist" "target/$MUSL/release/mayfly"
           tar -tzf "$RUNNER_TEMP/dist/mayfly-$v.tar.gz" | grep -q "^mayfly-$v/mayfly$"
           tar -tzf "$RUNNER_TEMP/dist/mayfly-$v.tar.gz" | grep -q "^mayfly-$v/mayfly-slot@.service$"
+          tar -tzf "$RUNNER_TEMP/dist/mayfly-$v.tar.gz" | grep -q "^mayfly-$v/mayfly-scale.service$"
           if tar -tzf "$RUNNER_TEMP/dist/mayfly-$v.tar.gz" | grep -q '/mayfly\.sh$'; then echo "mayfly.sh in the tarball" >&2; exit 1; fi
           tar -tvzf "$RUNNER_TEMP/dist/mayfly-$v.tar.gz" | grep -q "^-rwxr-xr-x.* mayfly-$v/mayfly$"
           tar -tzf "$RUNNER_TEMP/dist/mayfly-$v.tar.gz" | grep -q "^mayfly-$v/mayfly-update.service$"

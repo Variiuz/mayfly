@@ -14,8 +14,9 @@ use std::process::{Command, ExitStatus, Output};
 use std::time::Duration;
 
 /// The systemd units Mayfly installs; they are saved and restored with the rest.
-pub const UNITS: [&str; 5] = [
+pub const UNITS: [&str; 6] = [
     "mayfly-slot@.service",
+    "mayfly-scale.service",
     "mayfly-gc.service",
     "mayfly-gc.timer",
     "mayfly-update.service",

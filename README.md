@@ -66,7 +66,7 @@ A setup is working when:
 | --- | --- |
 | `mayfly check` | checks App key, storage, network and template; changes nothing |
 | `mayfly template build\|canary\|promote\|list` | see [Templates](#templates) |
-| `mayfly enable [slot ...]` | starts slots (all when none is named) and the gc timer |
+| `mayfly enable [slot ...]` | starts slots (all when none is named) and the gc timer; `mayfly-scale` for demand slots |
 | `mayfly disable [slot ...]` | stops slots; running jobs finish first |
 | `mayfly status` | each slot's service, guest, job and runner state on GitHub (`online`, `busy`, `offline`, `none`); pool and RAM |
 | `mayfly stats [hours] [--json\|--csv]` | per-slot counts and job minutes from the journal, last 24 hours by default |
@@ -122,7 +122,33 @@ pods-1   9041  small   12    36      120      no       current   kind=pod contai
 - `template` is `current`, or `next` for canary slots that use the template under test.
 - `key=value` fields override `pool.env` for that slot: `kind=vm|pod|lxc`, `containers=N`,
   `template=<vmid>` (pin a template or use another profile), `bridge=`, `vlan=`, `cpu=`, `disk_cache=`,
-  `max_job_hours=`, `max_idle_hours=`.
+  `max_job_hours=`, `max_idle_hours=`, `scale=always|demand`.
+
+### Autoscale
+
+A slot keeps a guest ready (`scale=always`, the default), or starts one only when a job waits for it
+(`scale=demand`). Keep a few warm slots per label for fast starts and add demand slots for the peaks:
+
+```
+light-1  9011  light   2     4       30       no       current
+light-2  9012  light   2     4       30       no       current   scale=demand
+light-3  9013  light   2     4       30       no       current   scale=demand
+heavy-1  9021  heavy   16    48      120      cache    current   scale=demand
+```
+
+`mayfly-scale.service` (`mayfly enable` starts it) lists the queued jobs on GitHub every
+`SCALE_POLL_SECONDS` (30). For each job whose `runs-on` labels a slot covers and that no idle runner or
+starting guest can take, it starts a stopped demand slot, oldest job first, while the host has room:
+
+- RAM: host RAM less the `ram_gb` of every running slot, and the RAM available now, must stay above
+  `MIN_FREE_RAM_GB` with the new guest.
+- Disk: the thin pool is below `MAX_POOL_PERCENT`.
+- CPU: the `vcpu` of every running slot stays within `MAX_VCPU`, when it is set.
+
+A demand slot runs one guest and stops. A guest whose job went to another runner is destroyed after
+`SCALE_IDLE_MINUTES` (5). The App reads jobs of every repository it is installed on; `SCALE_REPOS`
+(`owner/name ...`) narrows that. Demand slots work for `kind=vm` and `kind=lxc`, not pods. In
+`mayfly status` a stopped demand slot shows `standby`. Logs: `journalctl -u mayfly-scale -f`.
 
 ### Profiles
 
@@ -239,7 +265,7 @@ ct-1  9051  small  2  4  20  no  current  kind=lxc
 - Capacity: no new job guest is created while the thin pool is above `MAX_POOL_PERCENT` (70) or while it
   would leave less than `MIN_FREE_RAM_GB` (8) for the host. The slot logs the reason.
 - Time: a job running longer than `MAX_JOB_HOURS` (3) is stopped and its guest destroyed. A guest
-  without a job for `MAX_IDLE_HOURS` (2) is replaced.
+  without a job for `MAX_IDLE_HOURS` (2) is replaced, a demand guest after `SCALE_IDLE_MINUTES` (5).
 - Full pool: all job guests are destroyed while the pool is above `POOL_PANIC_PERCENT` (85).
 - Firewall (`FIREWALL=yes`, per guest): no inbound traffic; outbound only DNS to `GATEWAY`, `CACHE_IP`,
   `ALLOW_OUT`, and destinations outside `BLOCK_NETS` (private ranges, Tailscale, link-local). Job guests

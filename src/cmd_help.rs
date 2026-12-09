@@ -33,6 +33,7 @@ pub fn help(paths: &Paths, out: &Out, w: &mut dyn Write) {
 {d}Other{z}
   gc                                stale runners, orphan guests, old snippets (the timer runs it)
   slot <name>                       one slot's loop (mayfly-slot@<name>.service runs it)
+  scale                             starts scale=demand slots for queued jobs (mayfly-scale.service)
   update [--check|--rollback]       update Mayfly from the latest release (the update timer runs it)
   version
 
