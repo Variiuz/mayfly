@@ -371,8 +371,13 @@ pub fn pass(cx: &Ctx, c: &Config, gh: &dyn ScaleApi) -> Result<Vec<String>, Stri
     }
     let token = gh.token(c)?;
     let mut jobs = Vec::new();
+    // One repository GitHub refuses (no Actions permission there) does not stop the others.
+    let mut refused = Vec::new();
     for repo in gh.repos(c, &token)? {
-        jobs.extend(gh.queued(c, &token, &repo)?);
+        match gh.queued(c, &token, &repo) {
+            Ok(j) => jobs.extend(j),
+            Err(e) => refused.push(e),
+        }
     }
     let runners = if jobs.is_empty() {
         Vec::new()
@@ -394,6 +399,12 @@ pub fn pass(cx: &Ctx, c: &Config, gh: &dyn ScaleApi) -> Result<Vec<String>, Stri
     };
     let p = plan(&jobs, &views, &runners, c.get("RUNNER_PREFIX"), room);
     let mut log = Vec::new();
+    if !refused.is_empty() {
+        log.push(format!(
+            "scale: cannot read queued jobs: {} (the App needs Repository permissions › Actions: Read-only; mayfly check)",
+            refused.join("; ")
+        ));
+    }
     for s in &p.start {
         let code = cx
             .pve
@@ -421,7 +432,7 @@ pub fn pass(cx: &Ctx, c: &Config, gh: &dyn ScaleApi) -> Result<Vec<String>, Stri
 
 /// `mayfly scale`: passes until stopped. A pass that fails is logged and tried again next time.
 pub fn run(cx: &Ctx, w: &mut dyn Write) -> R<i32> {
-    let mut last_wait = String::new();
+    let mut last_quiet: Vec<String> = Vec::new();
     let mut last_err = String::new();
     loop {
         if command_replaced(cx.paths) {
@@ -435,16 +446,15 @@ pub fn run(cx: &Ctx, w: &mut dyn Write) -> R<i32> {
         match pass(cx, &c, &AppScale) {
             Ok(lines) => {
                 last_err.clear();
-                for l in lines {
-                    // A wait is logged when it changes, not every pass.
-                    if l.contains(" wait: ") {
-                        if l == last_wait {
-                            continue;
-                        }
-                        last_wait = l.clone();
+                // A wait or a refusal is logged when it changes, not every pass.
+                let quiet =
+                    |l: &String| l.contains(" wait: ") || l.starts_with("scale: cannot read");
+                for l in &lines {
+                    if !(quiet(l) && last_quiet.contains(l)) {
+                        let _ = writeln!(w, "{l}");
                     }
-                    let _ = writeln!(w, "{l}");
                 }
+                last_quiet = lines.into_iter().filter(quiet).collect();
             }
             Err(e) => {
                 if e != last_err {

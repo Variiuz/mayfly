@@ -130,7 +130,66 @@ fn github_items(cx: &Ctx, c: &Config, t: &mut Tally, w: &mut dyn Write) -> R<()>
         "GitHub",
         &format!("App {app}, {count} runners in {target}"),
     );
+    let slots = Slots::read(&cx.paths.slots_conf);
+    if slots
+        .names()
+        .iter()
+        .any(|n| slots.get(n).is_some_and(config::is_demand))
+    {
+        scale_items(c, &gh, &app, &token, t, w);
+    }
     Ok(())
+}
+
+/// Demand slots need the queued jobs: the App must list its repositories and read their workflow runs
+/// (Repository permissions › Actions: Read-only).
+fn scale_items(c: &Config, gh: &GitHub, app: &str, token: &str, t: &mut Tally, w: &mut dyn Write) {
+    use crate::cmd_scale::{AppScale, ScaleApi};
+    let repos = match AppScale.repos(c, token) {
+        Ok(r) if !r.is_empty() => r,
+        Ok(_) => {
+            t.item(
+                w,
+                Kind::Bad,
+                "scale",
+                &format!("App {app} sees no repository: no queued job can start a demand slot"),
+            );
+            return;
+        }
+        Err(e) => {
+            t.item(
+                w,
+                Kind::Bad,
+                "scale",
+                &format!("App {app} cannot list its repositories ({e})"),
+            );
+            return;
+        }
+    };
+    let mut denied = Vec::new();
+    for r in &repos {
+        if let Err(e) = gh.get(token, &format!("/repos/{r}/actions/runs?per_page=1")) {
+            denied.push(format!("{r} ({e})"));
+        }
+    }
+    if denied.is_empty() {
+        t.item(
+            w,
+            Kind::Ok,
+            "scale",
+            &format!("queued jobs readable in {} repositories", repos.len()),
+        );
+    } else {
+        t.item(
+            w,
+            Kind::Bad,
+            "scale",
+            &format!(
+                "App {app} cannot read workflow runs of {}: give it Repository permissions › Actions: Read-only, then accept the request in the org's GitHub Apps settings",
+                denied.join(", ")
+            ),
+        );
+    }
 }
 
 pub fn run(cx: &Ctx, out: &Out, w: &mut dyn Write) -> R<i32> {
