@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/Variiuz/mayfly/compare/v0.10.0...v0.10.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **scale:** a running slot without a live runner takes no queued job ([#47](https://github.com/Variiuz/mayfly/issues/47)) ([1c01b2f](https://github.com/Variiuz/mayfly/commit/1c01b2f0a6a4814c96b2cd341d21bcf5c187b4b0))
+
 ## [0.10.0](https://github.com/Variiuz/mayfly/compare/v0.9.0...v0.10.0) (2026-12-09)
 
 
