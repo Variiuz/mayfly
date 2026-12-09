@@ -3,7 +3,8 @@
 //! for each job that no idle runner and no starting guest can take, as long as the host has room:
 //! RAM (`MIN_FREE_RAM_GB`, counted against the RAM the running slots are given), the thin pool
 //! (`MAX_POOL_PERCENT`) and, when set, `MAX_VCPU`. A demand slot runs one guest and ends; a guest whose
-//! job went to another runner is destroyed after `SCALE_IDLE_MINUTES`.
+//! job went to another runner is destroyed after `SCALE_IDLE_MINUTES`. Of the demand slots that fit a job,
+//! the smallest is started.
 
 use crate::cmd_slot::{command_replaced, RENEW};
 use crate::config::{self, is_demand, slot_opt, Config, Slot, Slots};
@@ -124,14 +125,18 @@ pub fn plan(
             supply.remove(i);
             continue;
         }
-        let mut fits = slots
+        // The smallest slot that fits first, so a light job does not take a big slot that also has its
+        // labels; slots.conf order among equals.
+        let mut fits: Vec<&SlotView> = slots
             .iter()
             .filter(|s| s.demand && !s.active && !s.pod && job.labels.is_subset(&s.labels))
             .filter(|s| !plan.start.contains(&s.name))
-            .peekable();
-        if fits.peek().is_none() {
+            .collect();
+        if fits.is_empty() {
             continue;
         }
+        fits.sort_by_key(|s| (s.ram, s.vcpu));
+        let mut fits = fits.into_iter();
         let mut why = String::new();
         let chosen = fits.find(|s| {
             if !room.pool_ok {
@@ -555,6 +560,28 @@ mod tests {
         assert_eq!(
             plan(&jobs, &pool(), &busy, "ci", r).why,
             "4 of MAX_VCPU 6 in use"
+        );
+    }
+
+    #[test]
+    fn the_smallest_fitting_slot_is_started() {
+        let s = vec![
+            slot("big-1", "big,light", 24, true, false),
+            slot("light-1", "light", 6, true, false),
+        ];
+        assert_eq!(
+            plan(&[job("light", "1")], &s, &[], "ci", room(100)).start,
+            ["light-1"]
+        );
+        assert_eq!(
+            plan(&[job("big", "1")], &s, &[], "ci", room(100)).start,
+            ["big-1"]
+        );
+        // With the small one taken, a big slot takes the light job.
+        let two = [job("light", "1"), job("light", "2")];
+        assert_eq!(
+            plan(&two, &s, &[], "ci", room(100)).start,
+            ["light-1", "big-1"]
         );
     }
 
