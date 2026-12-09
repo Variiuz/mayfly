@@ -529,6 +529,11 @@ fn fake_github(app_status: u16) -> FakeGithub {
                 ("GET", "/orgs/acme/actions/runners?per_page=1") => {
                     (200, "{\"total_count\":3,\"runners\":[]}")
                 }
+                ("GET", "/installation/repositories?per_page=100&page=1") => (
+                    200,
+                    "{\"repositories\":[{\"full_name\":\"acme/app\"},{\"full_name\":\"acme/old\",\"archived\":true}]}",
+                ),
+                ("GET", "/repos/acme/app/actions/runs?per_page=1") => (403, "{\"message\":\"Resource not accessible by integration\"}"),
                 _ => (404, "{}"),
             };
             log.lock().unwrap().push(Seen {
@@ -2441,4 +2446,21 @@ fn scale_asks_github_nothing_without_demand_slots() {
         busy: vec![],
     };
     assert!(mayfly::cmd_scale::pass(&cx, &c, &gh).unwrap().is_empty());
+}
+
+#[test]
+fn check_says_when_the_app_cannot_read_queued_jobs() {
+    let dir = tmp("key-scale");
+    let (key, _) = make_key(&dir, false);
+    let gh = fake_github(200);
+    let (f, pve) = check_fixture(gh.port, &key);
+    write(
+        &f.paths.slots_conf,
+        "s1 9002 linux 8 16 60 cache,missing,no current scale=demand\n",
+    );
+    let (_, out) = f.run_check(&pve).unwrap();
+    assert!(
+        out.contains("bad  scale     App my-app cannot read workflow runs of acme/app (/repos/acme/app/actions/runs?per_page=1: HTTP 403): give it Repository permissions › Actions: Read-only"),
+        "{out}"
+    );
 }
