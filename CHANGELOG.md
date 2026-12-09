@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/Variiuz/mayfly/compare/v0.10.1...v0.10.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **scale:** check and log a missing Actions permission; one refused repository no longer stops the scaler ([#49](https://github.com/Variiuz/mayfly/issues/49)) ([f99d493](https://github.com/Variiuz/mayfly/commit/f99d4938288400690b5e9da6918b8ea0cef12e0a))
+
 ## [0.10.1](https://github.com/Variiuz/mayfly/compare/v0.10.0...v0.10.1) (2026-12-09)
 
 
