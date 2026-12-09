@@ -5,7 +5,8 @@ Wants=network-online.target
 
 [Service]
 ExecStart=/usr/local/sbin/mayfly slot %i
-Restart=always
+# A scale=demand slot ends after one guest (exit 0) and is not restarted: mayfly scale starts it again.
+Restart=on-failure
 RestartSec=30
 # Stop = drain: an idle guest is destroyed within 30 s, a running job may finish (MAX_JOB_HOURS caps it).
 KillMode=mixed

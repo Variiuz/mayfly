@@ -835,3 +835,53 @@ fn the_done_line_has_a_tick_on_a_terminal() {
     let (_, out) = h.slots_out(&pve, Verb::Enable, &["a"], &Out { tty: true });
     assert_eq!(out, "\x1b[32m✓\x1b[0m on: a\n");
 }
+
+// ------------------------------------------------------------------ scale=demand slots
+
+const WITH_DEMAND: &str =
+    "a 9002 linux 8 16 60 no current\nd 9003 linux 8 16 60 no current scale=demand\n";
+
+#[test]
+fn enable_starts_the_scaler_for_demand_slots_not_their_units() {
+    let h = Host::new("", WITH_DEMAND);
+    let pve = enable_answers(
+        h.pve(),
+        &["mayfly-scale.service", "mayfly-slot@a", "mayfly-gc.timer"],
+    );
+    let (r, out) = h.slots(&pve, Verb::Enable, &[]);
+    assert_eq!(r, Ok(0));
+    assert_eq!(out, "on demand: d\non: a\n");
+    assert!(!pve
+        .calls()
+        .contains(&"systemctl enable -q --now mayfly-slot@d".to_string()));
+}
+
+#[test]
+fn disable_stops_the_scaler_first_then_every_slot() {
+    let h = Host::new("", WITH_DEMAND);
+    let pve = disable_answers(h.pve(), &["mayfly-slot@a", "mayfly-slot@d"])
+        .answer("systemctl disable -q --now mayfly-scale.service", "")
+        .answer(LIST, "")
+        .answer("systemctl disable -q --now mayfly-gc.timer", "");
+    let (r, out) = h.slots(&pve, Verb::Disable, &[]);
+    assert_eq!(r, Ok(0));
+    assert_eq!(out, "off: a d\n");
+    assert_eq!(
+        &pve.calls()[1..],
+        [
+            "systemctl disable -q --now mayfly-scale.service",
+            "systemctl disable -q mayfly-slot@a",
+            "systemctl stop mayfly-slot@a",
+            "systemctl stop mayfly-slot@d",
+            LIST,
+            "systemctl disable -q --now mayfly-gc.timer"
+        ]
+    );
+}
+
+#[test]
+fn a_demand_slot_cannot_be_disabled_by_name() {
+    let h = Host::new("", WITH_DEMAND);
+    let (r, _) = h.slots(&h.pve(), Verb::Disable, &["d"]);
+    assert!(r.unwrap_err().starts_with("slot d is scale=demand"));
+}

@@ -302,6 +302,7 @@ pub fn run(cx: &Ctx, out: &Out, w: &mut dyn Write) -> R<i32> {
 
     let slots = Slots::read(&cx.paths.slots_conf);
     let mut n = 0;
+    let mut demand = 0;
     for name in slots.names() {
         n += 1;
         let Some(slot) = slots.get(name) else {
@@ -340,6 +341,17 @@ pub fn run(cx: &Ctx, out: &Out, w: &mut dyn Write) -> R<i32> {
                 &format!("unknown kind={kind} (vm, pod or lxc)"),
             ),
         }
+        match slot_opt("scale", &slot.extra, "always").as_str() {
+            "always" => {}
+            "demand" if kind == "pod" => t.item(
+                w,
+                Kind::Bad,
+                name,
+                "scale=demand works for vm and lxc slots, not pods",
+            ),
+            "demand" => demand += 1,
+            v => t.item(w, Kind::Bad, name, &format!("scale={v} (always or demand)")),
+        }
         if let Some(v) = engine_key(&slot.extra) {
             t.item(
                 w,
@@ -366,6 +378,14 @@ pub fn run(cx: &Ctx, out: &Out, w: &mut dyn Write) -> R<i32> {
                 t.item(w, Kind::Warn, name, &format!("env {e}: {file} is missing"));
             }
         }
+    }
+    if demand > 0 && !cx.pve.unit_active("mayfly-scale.service") {
+        t.item(
+            w,
+            Kind::Warn,
+            "scale",
+            &format!("{demand} scale=demand slot(s), mayfly-scale is not running: mayfly enable"),
+        );
     }
     if n == 0 {
         t.item(

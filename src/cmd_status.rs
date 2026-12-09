@@ -150,7 +150,11 @@ pub fn run(cx: &Ctx, out: &Out, w: &mut dyn Write) -> R<i32> {
             };
             job = if active { "busy" } else { "idle" }.to_string();
         }
-        let svc = services.get(i).cloned().unwrap_or_default();
+        let mut svc = services.get(i).cloned().unwrap_or_default();
+        // A demand slot that is not running waits for a queued job.
+        if svc == "inactive" && config::is_demand(slot) {
+            svc = "standby".to_string();
+        }
         let svc = out.paint(
             &svc,
             9,
@@ -250,6 +254,21 @@ pub fn run(cx: &Ctx, out: &Out, w: &mut dyn Write) -> R<i32> {
     let (lxc, lxc_next) = (c.get("LXC_TEMPLATE_VMID"), c.get("NEXT_LXC_TEMPLATE_VMID"));
     if !lxc.is_empty() || !lxc_next.is_empty() {
         let _ = writeln!(w, "{d}{:<10}{z} {}{}", "lxc", or_none(lxc), next(lxc_next));
+    }
+    let demand = slots
+        .names()
+        .iter()
+        .filter(|n| slots.get(n).is_some_and(config::is_demand))
+        .count();
+    if demand > 0 {
+        let state = cx.pve.service_state("mayfly-scale.service");
+        let _ = writeln!(
+            w,
+            "{d}{:<10}{z} mayfly-scale {}, {demand} demand slot(s), up to {} idle min",
+            "scale",
+            if state.is_empty() { "unknown" } else { &state },
+            c.get("SCALE_IDLE_MINUTES")
+        );
     }
     let _ = writeln!(w, "{d}{:<10}{z} {}", "update", status_text(cx.paths));
     Ok(0)

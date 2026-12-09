@@ -1,12 +1,13 @@
 //! Mayfly: throwaway GitHub Actions runners on Proxmox VE.
 //!
 //! One binary: `version`, `help`, `status`, `stats`, `check`, `update`, `install`, `gc`, `enable`, `disable`,
-//! `template` and `slot` (the loop of a slot, `kind=vm`, `lxc` or `pod`).
+//! `template`, `slot` (the loop of a slot, `kind=vm`, `lxc` or `pod`) and `scale` (starts `scale=demand` slots).
 
 pub mod cmd_check;
 pub mod cmd_gc;
 pub mod cmd_help;
 pub mod cmd_install;
+pub mod cmd_scale;
 pub mod cmd_slot;
 pub mod cmd_slots;
 pub mod cmd_stats;

@@ -10,7 +10,7 @@
 //! The JIT runner config reaches only the 0600 cloud-init snippet: not a command line, not a log line.
 
 use crate::cmd_status::free_ram_gb;
-use crate::config::{self, slot_opt, Config, Slots};
+use crate::config::{self, is_demand, slot_opt, Config, Slots};
 use crate::github::{AppSlot, SlotApi};
 use crate::guest;
 use crate::out::{die, R};
@@ -727,11 +727,19 @@ impl Loop<'_> {
             self.nap(600);
             return Ok(1);
         }
+        let demand = is_demand(&self.slot);
         if self.kind == "pod" {
+            if demand {
+                return die(format!(
+                    "slot {name}: scale=demand works for vm and lxc slots, not pods"
+                ));
+            }
             return self.pod_loop(&mut c);
         }
         while !self.stopping() {
             match self.iteration(&mut c)? {
+                // A demand slot runs one guest (or one try) and ends; `mayfly scale` starts it again.
+                Flow::Next if demand => break,
                 Flow::Next => {}
                 Flow::Done => break,
                 Flow::Renew => return Ok(RENEW),
@@ -910,6 +918,21 @@ impl Loop<'_> {
         // stopping and the VM has no job. The guest is only asked once it is MAX_IDLE_HOURS old.
         let idle_h = self.hours(c, "MAX_IDLE_HOURS")?;
         let job_h = self.hours(c, "MAX_JOB_HOURS")?;
+        // A demand guest was started for one queued job: when another runner took it, it goes soon.
+        let demand_idle = if is_demand(&self.slot) {
+            match c.number("SCALE_IDLE_MINUTES") {
+                Some(m) if m > 0 => Some(m),
+                _ => {
+                    return die(format!(
+                        "SCALE_IDLE_MINUTES={}: must be a whole number of minutes, 1 or more",
+                        c.get("SCALE_IDLE_MINUTES")
+                    ))
+                }
+            }
+        } else {
+            None
+        };
+        let idle_secs = demand_idle.map_or(idle_h * 3600, |m| m * 60);
         let mut job_since: Option<i64> = None;
         let mut online = false;
         loop {
@@ -939,14 +962,20 @@ impl Loop<'_> {
                     break;
                 }
             }
-            if job_since.is_none() && now - started >= idle_h * 3600 {
+            if job_since.is_none() && now - started >= idle_secs {
                 match self.job_seconds(&vmid) {
                     Secs::Busy(secs) => job_since = Some(now - secs),
                     Secs::Idle => {
-                        self.log(&format!(
-                            "slot {name}: VM {vmid} had no job for {} h; replacing it",
-                            c.get("MAX_IDLE_HOURS")
-                        ));
+                        let msg = match demand_idle {
+                            Some(m) => format!(
+                                "slot {name}: VM {vmid} had no job for {m} min; destroying it"
+                            ),
+                            None => format!(
+                                "slot {name}: VM {vmid} had no job for {} h; replacing it",
+                                c.get("MAX_IDLE_HOURS")
+                            ),
+                        };
+                        self.log(&msg);
                         break;
                     }
                     Secs::NoAnswer => {}

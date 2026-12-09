@@ -90,6 +90,11 @@ impl GitHub {
         Err(last)
     }
 
+    /// `GET <path>` as JSON, retried like every call.
+    pub fn get(&self, bearer: &str, path: &str) -> Result<Value, String> {
+        self.call(bearer, false, path)
+    }
+
     /// `DELETE <path>`; the answer has no body that matters. Retried like `call`.
     pub fn delete(&self, bearer: &str, path: &str) -> Result<(), String> {
         let url = format!("{}{}", self.api_url, path);

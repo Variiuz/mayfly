@@ -283,6 +283,11 @@ fn defaults(conf_dir: &str) -> Vec<(&'static str, String)> {
             s("https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"),
         ),
         ("RUNNER_PREFIX", s("")),
+        // scale=demand slots: started by `mayfly scale` for queued jobs.
+        ("SCALE_IDLE_MINUTES", s("5")),
+        ("SCALE_POLL_SECONDS", s("30")),
+        ("SCALE_REPOS", s("")),
+        ("MAX_VCPU", s("")),
         ("UPDATE", s("auto")),
         // Chose the slot loop from 0.6.0 to 0.9.0; read only so that `mayfly check` can say it is unused.
         ("SLOT_ENGINE", s("")),
@@ -566,6 +571,12 @@ pub fn awk_equal(a: &str, b: &str) -> bool {
 }
 
 /// The value of a trailing `key=value` field of a slot (the first one), else `default`.
+/// A `scale=demand` slot: no guest is kept ready; `mayfly scale` starts the slot for a queued job and the
+/// slot ends after one guest.
+pub fn is_demand(slot: &Slot) -> bool {
+    slot_opt("scale", &slot.extra, "always") == "demand"
+}
+
 pub fn slot_opt(key: &str, extra: &str, default: &str) -> String {
     let prefix = format!("{key}=");
     extra

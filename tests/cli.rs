@@ -1679,8 +1679,9 @@ fn update_refuses_bad_arguments() {
 
 // ------------------------------------------------------------------ install
 
-const UNIT_FILES: [&str; 5] = [
+const UNIT_FILES: [&str; 6] = [
     "mayfly-slot@.service",
+    "mayfly-scale.service",
     "mayfly-gc.service",
     "mayfly-gc.timer",
     "mayfly-update.service",
@@ -1910,7 +1911,7 @@ fn the_first_install_creates_the_files_and_enables_the_timers() {
     assert_eq!(i.read(i.conf().join("slots.conf")), "# slots\n");
     assert_eq!(i.mode(i.conf().join("slots.conf")), 0o644);
     assert_eq!(i.names(i.sbin()), ["mayfly"]);
-    assert_eq!(i.names(i.units()).len(), 5);
+    assert_eq!(i.names(i.units()).len(), 6);
     assert_eq!(i.names(i.share()).len(), 6);
 }
 
@@ -2333,4 +2334,111 @@ fn lvm_archive_note_when_kept_long() {
         cx_with(&lvm("8"), "/nonexistent/lvm").as_deref(),
         Some("/nonexistent/lvm holds 0 files (0 MB), kept 8 days: every clone and destroy adds one. Set retain_days = 3 (1 on a busy host) in the backup section of /etc/lvm/lvm.conf")
     );
+}
+
+// ------------------------------------------------------------------ scale
+
+struct FakeScale {
+    jobs: Vec<mayfly::cmd_scale::Queued>,
+    busy: Vec<&'static str>,
+}
+
+impl mayfly::cmd_scale::ScaleApi for FakeScale {
+    fn token(&self, _: &config::Config) -> Result<String, String> {
+        Ok("tok".to_string())
+    }
+    fn repos(&self, _: &config::Config, _: &str) -> Result<Vec<String>, String> {
+        Ok(vec!["acme/app".to_string()])
+    }
+    fn queued(
+        &self,
+        _: &config::Config,
+        _: &str,
+        _: &str,
+    ) -> Result<Vec<mayfly::cmd_scale::Queued>, String> {
+        Ok(self.jobs.clone())
+    }
+    fn runners(&self, _: &config::Config, _: &str) -> Result<Vec<mayfly::github::Runner>, String> {
+        Ok(self
+            .busy
+            .iter()
+            .map(|n| mayfly::github::Runner {
+                name: n.to_string(),
+                status: "online".to_string(),
+                busy: true,
+            })
+            .collect())
+    }
+}
+
+#[test]
+fn scale_starts_demand_slots_for_queued_jobs_while_there_is_room() {
+    let f = Fixture::new(
+        "scale",
+        "ORG=acme\nRUNNER_PREFIX=ci\n",
+        "light-1 9002 light 2 4 20 no current\n\
+         light-2 9003 light 2 4 20 no current scale=demand\n\
+         light-3 9004 light 2 4 20 no current scale=demand\n\
+         heavy-1 9005 heavy 16 40 120 no current scale=demand\n",
+    );
+    let pve = base_pve()
+        .answer(
+            "systemctl is-active mayfly-slot@light-1 mayfly-slot@light-2 mayfly-slot@light-3 mayfly-slot@heavy-1",
+            "active\ninactive\ninactive\ninactive\n",
+        )
+        .answer(
+            "pvesh get /nodes/pve1/storage/local-lvm/status --output-format json",
+            "{\"total\":1000,\"used\":425}",
+        )
+        .answer("systemctl start --no-block mayfly-slot@light-2", "")
+        .answer("systemctl start --no-block mayfly-slot@light-3", "");
+    let cx = Ctx {
+        paths: &f.paths,
+        pve: &pve,
+        node: "pve1",
+        meminfo: &f.meminfo,
+    };
+    let c = config::load(&f.paths, &pve, "pve1", true).unwrap().0;
+    let job = |l: &str, t: &str| mayfly::cmd_scale::Queued {
+        labels: l.split(',').map(str::to_string).collect(),
+        created: t.to_string(),
+    };
+    let gh = FakeScale {
+        jobs: vec![
+            job("self-hosted,light", "1"),
+            job("self-hosted,heavy", "2"),
+            job("self-hosted,light", "3"),
+            job("ubuntu-latest", "4"),
+        ],
+        busy: vec!["ci-light-1-17000"],
+    };
+    // 62 GB in all, 4 given to light-1, 32 available: room for two light guests, not a 40 GB one
+    // (the heavy job comes second, when light-2 has taken 4 GB).
+    let log = mayfly::cmd_scale::pass(&cx, &c, &gh).unwrap();
+    assert_eq!(
+        log,
+        [
+            "scale: starting light-2 for a queued job",
+            "scale: starting light-3 for a queued job",
+            "scale: 1 queued job(s) wait: 28 GB RAM left, a 40 GB guest would leave less than 8 GB"
+        ]
+    );
+}
+
+#[test]
+fn scale_asks_github_nothing_without_demand_slots() {
+    let f = Fixture::new("scale-none", "ORG=acme\n", "a 9002 x 1 1 1 no current\n");
+    let pve = base_pve().answer("systemctl is-active mayfly-slot@a", "active\n");
+    let cx = Ctx {
+        paths: &f.paths,
+        pve: &pve,
+        node: "pve1",
+        meminfo: &f.meminfo,
+    };
+    let c = config::load(&f.paths, &pve, "pve1", true).unwrap().0;
+    let gh = FakeScale {
+        jobs: vec![],
+        busy: vec![],
+    };
+    assert!(mayfly::cmd_scale::pass(&cx, &c, &gh).unwrap().is_empty());
 }
