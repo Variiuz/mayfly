@@ -59,6 +59,17 @@ pub struct Room {
     pub max_vcpu: Option<i64>,
     /// The thin pool is below `MAX_POOL_PERCENT`.
     pub pool_ok: bool,
+    /// Epoch seconds, to tell a runner that is starting from one that never came online.
+    pub now: i64,
+}
+
+/// A registered runner that is not online yet counts as starting for this long; the slot replaces a
+/// guest whose runner is not online after 10 minutes.
+const STARTING_SECS: i64 = 10 * 60;
+
+/// `<…>-<epoch>`: when the runner was registered.
+fn registered_at(name: &str) -> Option<i64> {
+    name.rsplit('-').next()?.parse().ok()
 }
 
 /// What one pass decided.
@@ -103,11 +114,24 @@ pub fn plan(
     room: Room,
 ) -> Plan {
     let mut supply: Vec<&BTreeSet<String>> = Vec::new();
+    // A VM or container slot takes a job when its runner is online and idle, or registered in the last
+    // minutes and not online yet (its guest is booting). A running slot with no such runner (a guest
+    // that is stuck, a runner that never came online, a slot waiting for room) takes nothing, so the
+    // job goes to a demand slot.
     for s in slots.iter().filter(|s| s.active && !s.pod) {
-        let busy = runners
+        let own: Vec<&Runner> = runners
             .iter()
-            .any(|r| r.busy && slot_of(&r.name, prefix, slots).is_some_and(|o| o.name == s.name));
-        if !busy {
+            .filter(|r| slot_of(&r.name, prefix, slots).is_some_and(|o| o.name == s.name))
+            .collect();
+        if own.iter().any(|r| r.busy) {
+            continue;
+        }
+        let ready = own.iter().any(|r| r.status == "online");
+        let starting = own.iter().any(|r| {
+            r.status != "online"
+                && registered_at(&r.name).is_some_and(|t| room.now - t < STARTING_SECS)
+        });
+        if ready || starting {
             supply.push(&s.labels);
         }
     }
@@ -366,6 +390,7 @@ pub fn pass(cx: &Ctx, c: &Config, gh: &dyn ScaleApi) -> Result<Vec<String>, Stri
             .pve
             .pool_percent(cx.node, c.get("STORAGE"))
             .is_some_and(|p| c.number("MAX_POOL_PERCENT").is_none_or(|m| p < m)),
+        now: crate::github::now() as i64,
     };
     let p = plan(&jobs, &views, &runners, c.get("RUNNER_PREFIX"), room);
     let mut log = Vec::new();
@@ -476,6 +501,7 @@ mod tests {
             vcpu_used: 0,
             max_vcpu: None,
             pool_ok: true,
+            now: 20_000,
         }
     }
 
@@ -516,10 +542,22 @@ mod tests {
     #[test]
     fn a_starting_demand_slot_counts_as_supply() {
         let mut s = pool();
-        s[1].active = true; // light-2 is booting, no runner online yet
+        s[1].active = true; // light-2 is booting: its runner is registered, not online yet
         let jobs = [job("self-hosted,light", "1")];
-        let busy = [runner("ci-light-1-1", "online", true)];
-        assert!(plan(&jobs, &s, &busy, "ci", room(100)).start.is_empty());
+        let r = [
+            runner("ci-light-1-1", "online", true),
+            runner("ci-light-2-19900", "offline", false),
+        ];
+        assert!(plan(&jobs, &s, &r, "ci", room(100)).start.is_empty());
+    }
+
+    #[test]
+    fn a_running_slot_without_a_live_runner_takes_no_job() {
+        let jobs = [job("self-hosted,light", "1")];
+        // light-1 runs, but its runner went offline 20 min ago, or it has none at all.
+        for r in [vec![runner("ci-light-1-18800", "offline", false)], vec![]] {
+            assert_eq!(plan(&jobs, &pool(), &r, "ci", room(100)).start, ["light-2"]);
+        }
     }
 
     #[test]
